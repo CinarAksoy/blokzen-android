@@ -1,0 +1,77 @@
+name: iOS test build
+
+# Builds an UNSIGNED Blokzen.ipa on a GitHub-hosted Mac (no Mac needed on your side). It is only for trying the game
+# on an iPhone: sign it with your own Apple ID using Sideloadly (Windows/Mac) or AltStore; it expires after 7 days.
+# It cannot go to the App Store. For that use ios-release.yml.
+# Like the Android test APK, this build keeps the developer mode (7 taps on the menu title).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the web game
+        run: npm run build
+        env:
+          VITE_DEV_TOOLS: '1'
+
+      - name: Copy the game into the iOS project
+        run: npx cap sync ios
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 40
+          test -d build/Build/Products/Release-iphoneos/App.app
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qr Blokzen.ipa Payload
+          ls -lh Blokzen.ipa
+          test -f Payload/App.app/public/index.html
+
+      - name: Publish to the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest Blokzen.ipa \
+            --prerelease \
+            --title "Blokzen iPhone test build #${{ github.run_number }}" \
+            --notes "Unsigned build. Install on your iPhone with Sideloadly using your Apple ID."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blokzen-ipa
+          path: Blokzen.ipa
+          retention-days: 30

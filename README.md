@@ -56,6 +56,8 @@ Shared mutable game state lives in `core/state.js` as `state.x`; a variable with
 - `node assets/make-sfx.mjs` — re-synthesize the clear bursts (one per material group, see `src/audio/booms.js`), the clean-board coins and the score tick into `src/assets/sfx/*.ogg` (needs ffmpeg with libvorbis)
 - `node assets/make-assets.mjs` — redraw the app icon, splash and Play Store graphics from the game logo, then `npx capacitor-assets generate --android --iconBackgroundColor "#1a1330" --splashBackgroundColor "#1a1330"`
 
+iOS: the `ios/` project and the iOS workflows (`ios-test.yml`, `ios-release.yml`) build on GitHub Macs, no Mac needed. See [docs/HANDOFF.md](docs/HANDOFF.md) (Turkish) for the full hand-off guide.
+
 Every push to `main` builds, tests and publishes `Blokzen.apk` with GitHub Actions (artifact `Blokzen-apk`, also on the **Releases** page). That test APK keeps the developer mode (7 taps on the menu title); the Play build does not have it.
 
 The Google Play bundle is built by `release.yml` when a `v<version>` tag is pushed. Setup, signing secrets and the rest of the checklist are in [PLAY_RELEASE.md](PLAY_RELEASE.md).

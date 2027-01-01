@@ -1,0 +1,122 @@
+name: iOS release (TestFlight)
+
+# Builds the signed App Store build on a GitHub-hosted Mac and uploads it to App Store Connect (TestFlight).
+# No Mac of your own is needed. Run it by pushing a tag (git tag v1.0.0 && git push --tags) or from the Actions tab.
+# Signing is automatic: Xcode creates the certificate and profile through an App Store Connect API key.
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   APPSTORE_KEY_ID       API key ID            (App Store Connect > Users and Access > Integrations > App Store Connect API)
+#   APPSTORE_ISSUER_ID    Issuer ID             (same page)
+#   APPSTORE_KEY_P8       contents of the AuthKey_XXXX.p8 file (the whole text, including the BEGIN/END lines)
+#   APPLE_TEAM_ID         10-character team ID  (developer.apple.com > Membership details)
+# The API key needs the "App Manager" or "Admin" role. The app record (bundle ID) must exist in App Store Connect first.
+# Marketing version is "version" in package.json; the build number is this workflow's run number, so each upload is higher.
+# This workflow has not been run yet: expect to fix small things on the first attempt (see docs/HANDOFF.md).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets and the tag
+        env:
+          KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+        run: |
+          for v in KEY_ID ISSUER_ID TEAM_ID KEY_P8; do
+            if [ -z "${!v}" ]; then echo "::error::Secret for $v is not set (see the top of this file)"; exit 1; fi
+          done
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            pkg="v$(node -p "require('./package.json').version")"
+            if [ "${GITHUB_REF_NAME}" != "$pkg" ]; then echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version $pkg"; exit 1; fi
+          fi
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # No VITE_DEV_TOOLS here: the store build has no developer mode.
+      - name: Build the web game
+        run: npm run build
+
+      - name: Smoke tests
+        run: npx playwright install --with-deps chromium && npx playwright test
+
+      - name: Copy the game into the iOS project
+        run: npx cap sync ios
+
+      - name: Write the API key
+        env:
+          KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8
+
+      - name: Archive
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Blokzen.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8 \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            | tail -n 40
+
+      - name: Export the IPA
+        run: |
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath build/Blokzen.xcarchive \
+            -exportPath build/export \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8 \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+          ls -lh build/export
+
+      - name: Upload to App Store Connect
+        run: |
+          xcrun altool --upload-app --type ios \
+            --file build/export/App.ipa \
+            --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blokzen-store-ipa
+          path: build/export/App.ipa
+          retention-days: 30
