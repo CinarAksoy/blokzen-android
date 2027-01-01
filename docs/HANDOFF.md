@@ -51,6 +51,7 @@ Sıra:
 3. **App Store Connect'te uygulama kaydı oluştur** (ad, bundle ID, dil, fiyat).
 4. **API anahtarı üret.** App Store Connect, Users and Access, Integrations, App Store Connect API bölümünde "App Manager" ya da "Admin" yetkili bir anahtar oluştur. `.p8` dosyasını bir kez indirebilirsin, kaybetme.
 5. **GitHub'a dört secret ekle** (repo Settings, Secrets and variables, Actions): `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID`, `APPSTORE_KEY_P8` (dosyanın tüm metni), `APPLE_TEAM_ID`.
+   Not: Kişisel hesaptaki bir repoda collaborator'lar Secrets bölümüne erişemez, yalnızca repo sahibi ekleyebilir. Apple anahtarı Belinay'da kalsın diye en temizi, Belinay'ın repoyu kendi hesabına fork edip secret'ları orada ekleyerek `ios-release.yml`'yi kendi fork'unda çalıştırması. Günlük geliştirme yine ana repodaki dallar ve pull request'lerle sürer.
 6. **Sürümü yükselt ve etiketle.** `package.json` içindeki `version` değerini artır, sonra `v<sürüm>` etiketi at. `ios-release.yml` imzalı derlemeyi yapıp TestFlight'a yükler. İmzalama otomatiktir, sertifikayı Xcode sunucuda kendisi oluşturur.
 7. **TestFlight ile gerçek iPhone'da dene.** Sonra App Store Connect'ten incelemeye gönder.
 
